@@ -70,6 +70,9 @@ class _RitualScreenState extends ConsumerState<RitualScreen> {
   @override
   void initState() {
     super.initState();
+    // The threshold is up. From here until dispose, a swipe home is
+    // answered rather than obeyed.
+    unawaited(Phone.standUp());
     Future(() async {
       final repo = ref.read(ritualRepositoryProvider);
       final quote = await repo.randomQuote();
@@ -84,6 +87,9 @@ class _RitualScreenState extends ConsumerState<RitualScreen> {
 
   @override
   void dispose() {
+    // Every honest way out of this screen ends here, so this is the one
+    // place that has to stand the sentry down - no exit can forget to.
+    unawaited(Phone.standDown());
     _confirmTimer?.cancel();
     _intention.dispose();
     _ifThen.dispose();
@@ -153,40 +159,47 @@ class _RitualScreenState extends ConsumerState<RitualScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: theme.surface,
-      body: AnimatedOpacity(
-        opacity: _dimming ? 0 : 1,
-        duration: AppDurations.notice,
-        curve: AppCurves.out,
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxl),
-            child: AnimatedSwitcher(
-              duration: AppDurations.emphasis,
-              switchInCurve: AppCurves.out,
-              switchOutCurve: AppCurves.out,
-              transitionBuilder: (child, animation) => FadeTransition(
-                opacity: animation,
-                child: SlideTransition(
-                  position: Tween(
-                    begin: const Offset(0, 0.02),
-                    end: Offset.zero,
-                  ).animate(animation),
-                  child: child,
+    // The back gesture is not an answer to the question on screen. The
+    // screen's own context.pop() calls go straight to Navigator.pop and
+    // are untouched by this; only maybePop, which is what the system back
+    // gesture uses, is refused.
+    return PopScope(
+      canPop: false,
+      child: Scaffold(
+        backgroundColor: theme.surface,
+        body: AnimatedOpacity(
+          opacity: _dimming ? 0 : 1,
+          duration: AppDurations.notice,
+          curve: AppCurves.out,
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxl),
+              child: AnimatedSwitcher(
+                duration: AppDurations.emphasis,
+                switchInCurve: AppCurves.out,
+                switchOutCurve: AppCurves.out,
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: Tween(
+                      begin: const Offset(0, 0.02),
+                      end: Offset.zero,
+                    ).animate(animation),
+                    child: child,
+                  ),
                 ),
-              ),
-              child: KeyedSubtree(
-                key: ValueKey(_step),
-                child: switch (_step) {
-                  _Step.arrival => _arrival(),
-                  _Step.intention => _intentionStep(),
-                  _Step.prediction => _predictionStep(),
-                  _Step.ifthen => _ifThenStep(),
-                  _Step.commit => _commitStep(),
-                  _Step.confirm => _confirmStep(),
-                  _Step.browsing => _browsingStep(),
-                },
+                child: KeyedSubtree(
+                  key: ValueKey(_step),
+                  child: switch (_step) {
+                    _Step.arrival => _arrival(),
+                    _Step.intention => _intentionStep(),
+                    _Step.prediction => _predictionStep(),
+                    _Step.ifthen => _ifThenStep(),
+                    _Step.commit => _commitStep(),
+                    _Step.confirm => _confirmStep(),
+                    _Step.browsing => _browsingStep(),
+                  },
+                ),
               ),
             ),
           ),
@@ -304,13 +317,15 @@ class _RitualScreenState extends ConsumerState<RitualScreen> {
         semanticLabel: semantic,
         builder: (context, pressed) => Padding(
           padding: const EdgeInsets.symmetric(
-              vertical: 11, horizontal: AppSpacing.lg),
+            vertical: 11,
+            horizontal: AppSpacing.lg,
+          ),
           child: AnimatedDefaultTextStyle(
             duration: AppDurations.base,
             curve: Curves.ease,
-            style: AppTypography.labelCaps(size: 11).copyWith(
-              color: pressed ? theme.accent : _inkMuted,
-            ),
+            style: AppTypography.labelCaps(
+              size: 11,
+            ).copyWith(color: pressed ? theme.accent : _inkMuted),
             child: Text(label.toUpperCase(), textAlign: TextAlign.center),
           ),
         ),

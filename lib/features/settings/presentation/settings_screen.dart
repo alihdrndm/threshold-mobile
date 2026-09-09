@@ -645,24 +645,25 @@ class _ThresholdSectionState extends ConsumerState<_ThresholdSection>
             ]),
           ),
         const SizedBox(height: AppSpacing.lg),
-        // "For nothing" needs one power: putting the screen back to sleep.
+        // "For nothing" needs one power: putting the screen back to
+        // sleep — and it matters a great deal *how* it does that.
         Text(
           _canLock
-              ? 'Threshold can lock the screen, so "For nothing" can put '
-                  'the phone back down for you.'
-              : '"For nothing" can lock the phone for you — Android asks '
-                  'you to allow that once.',
+              ? 'Threshold locks the screen the way the power button does, '
+                  'so your fingerprint still opens the phone afterwards. It '
+                  'also keeps the threshold in front when you swipe home.'
+              : '"For nothing" locks the phone through an old admin '
+                  'permission, and that is why Android then wants your PIN '
+                  'instead of your fingerprint. Allow the accessibility '
+                  'shortcut and that stops.',
           style: AppTypography.caption.copyWith(color: c.inkMuted),
         ),
         const SizedBox(height: AppSpacing.sm),
         PressableScale(
           onPressed: () async {
-            if (_canLock) {
-              await Phone.revokeLock();
-            } else {
-              await Phone.requestLock();
-            }
-            await _refresh();
+            await Phone.openLockSettings();
+            // The state is re-read on return: didChangeAppLifecycleState
+            // calls _refresh when the user comes back from Settings.
           },
           child: Container(
             padding: const EdgeInsets.symmetric(
@@ -675,7 +676,8 @@ class _ThresholdSectionState extends ConsumerState<_ThresholdSection>
                   ? c.fillSubtle
                   : c.accent.withValues(alpha: 0.12),
             ),
-            child: Text(_canLock ? 'Take it back' : 'Allow locking',
+            child: Text(
+                _canLock ? 'Accessibility settings' : 'Allow locking',
                 style: AppTypography.body.copyWith(color: c.ink)),
           ),
         ),

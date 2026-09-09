@@ -234,6 +234,40 @@ searchable recent-intentions list and the data-location line. No graphs. Ever.
 nothing ("a line the app chose for you is exactly the borrowed sentiment the reservoir
 exists to replace").
 
+**The threshold holds (Android).** The ritual is a question, so the two gestures that
+used to walk out of it are refused. Back: `PopScope(canPop: false)` on `/ritual` and
+`/quote` — it gates `Navigator.maybePop`, which is what the system back gesture uses, and
+leaves the screens' own `context.pop()` exits untouched. Home: answered natively.
+`ThresholdSentry` holds a process-lifetime "standing" flag (set from the ritual's
+`initState`, cleared in `dispose`, so no exit can forget), `MainActivity.onUserLeaveHint`
+schedules a return ~350 ms later, and `ThresholdLockService` re-launches if the **launcher**
+comes forward — launcher-only, so it can never shove the ritual over an incoming call or an
+alarm. A runaway guard gives up after ten returns in five seconds. Screen pinning was
+considered and rejected: a non-device-owner app cannot pin silently, so Android would show
+a "Pin this app?" confirmation on *every* unlock.
+
+The threshold now dies on exactly one signal: `screenOff`, sent from a native
+`ACTION_SCREEN_OFF` receiver. `AppLifecycleListener` deliberately has **no `onPause`** — a
+lock and a home swipe both arrive as `paused` with no cause attached, and treating them
+alike is what made the ritual bypassable.
+
+**Locking, and why it is an accessibility service.** `"For nothing"` locks through
+`AccessibilityService.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)`, not
+`DevicePolicyManager.lockNow()`. An admin-initiated lock raises Android's
+`STRONG_AUTH_REQUIRED_AFTER_DPM_LOCK_NOW`, which forces the PIN and refuses biometrics on
+the next unlock; the accessibility action is the same lock the power button performs, so
+the fingerprint keeps working. Device admin survives only as a bridge for installs that
+have not enabled the service yet, and `MainActivity.handBackAdmin()` revokes it
+automatically the first time the service is found connected.
+
+> **Two grants, and one of them fights back.** "Display over other apps" is what lets the
+> doorkeeper open the ritual from the background. The accessibility shortcut is what locks
+> the screen and backs up the hold. On Android 13+ the second one is a **restricted
+> setting** for any app not installed from the Play Store, so a sideloaded build shows it
+> greyed out. Clear it once per install with
+> `adb shell appops set com.threshold.mobile ACCESS_RESTRICTED_SETTINGS allow`, or on the
+> phone via App info → ⋮ → Allow restricted settings.
+
 ### 2.6 Settings (v1 keys)
 
 `work_days` "1,2,3,4,5" · `work_start` "09:00" · `work_end` "18:00" · `cal_buffer_min` 15 ·

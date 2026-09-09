@@ -37,7 +37,7 @@ class _ThresholdAppState extends ConsumerState<ThresholdApp> {
     // (The pass itself rolls first, then drains the outbox, then pulls.)
     // The doorkeeper's verdict: which threshold this open came through.
     // Cold starts consume the stored route; warm arrivals stream in.
-    Doorkeeper.listen(_arrive);
+    Doorkeeper.listen(onRoute: _arrive, onScreenOff: _gate.dismiss);
     Future(() async {
       final route = await Doorkeeper.consumeRoute();
       if (route != null) _arrive(route);
@@ -50,11 +50,12 @@ class _ThresholdAppState extends ConsumerState<ThresholdApp> {
       }
     });
     _lifecycle = AppLifecycleListener(
-      // The phone locked (or the app left): the threshold dies with it.
-      // onPause, not onInactive — locking runs inactive→hidden→paused,
-      // while pulling the notification shade stops at inactive, and a
-      // shade pull must never kill a ritual mid-answer.
-      onPause: _gate.dismiss,
+      // Deliberately no onPause. A screen lock and a home swipe produce
+      // the identical inactive→hidden→paused run, and the callback that
+      // used to sit here could not tell them apart — so every swipe home
+      // read as a lock, popped the ritual, and that was the bypass. The
+      // threshold now dies on one signal only: `screenOff`, which the
+      // native side sends when the screen genuinely goes dark.
       onResume: () async {
         final route = await Doorkeeper.consumeRoute();
         if (route != null) _arrive(route);

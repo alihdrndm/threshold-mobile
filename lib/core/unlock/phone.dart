@@ -18,22 +18,33 @@ abstract final class Phone {
     }
   }
 
-  /// Is Threshold allowed to lock the screen (device admin active)?
+  /// Is the accessibility shortcut connected — can Threshold lock the
+  /// screen the way the power button does?
+  ///
+  /// Live, not remembered: the answer is a bound service reference on the
+  /// other side, so a grant the user revoked in Settings reads as false
+  /// the moment they revoke it.
   static Future<bool> canLock() => _ask('canLock');
 
-  /// Open the system's grant screen for the force-lock policy.
-  static Future<bool> requestLock() => _ask('requestLock');
+  /// Open the phone's accessibility settings, where the shortcut lives.
+  static Future<bool> openLockSettings() => _ask('openLockSettings');
 
-  /// Put the screen to sleep. False when the grant is missing — the app
+  /// Put the screen to sleep. False when nothing is granted — the app
   /// goes home instead, which is honest rather than silent.
   static Future<bool> lockNow() => _ask('lockNow');
 
-  /// Hand the power back. Also removes device admin's uninstall friction.
-  static Future<void> revokeLock() async {
+  /// A threshold is on screen: going home must bring it straight back.
+  static Future<void> standUp() => _tell('standUp');
+
+  /// The threshold is finished with, by whichever of its exits. Anything
+  /// that leaves now is the user leaving on their own terms.
+  static Future<void> standDown() => _tell('standDown');
+
+  static Future<void> _tell(String method) async {
     try {
-      await _channel.invokeMethod<void>('revokeLock');
+      await _channel.invokeMethod<void>(method);
     } on Object {
-      // Nothing to hand back.
+      // No platform, nothing standing.
     }
   }
 

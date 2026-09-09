@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="a11y_summary">Locks the screen, and keeps the threshold in front.</string>
+    <string name="a11y_description">Threshold uses this for two things and nothing else.\n\nLocking: \"For nothing\" puts the screen back to sleep the way the power button does, so your fingerprint still opens the phone next time.\n\nHolding: while the ritual is on screen, going to the home screen brings it straight back.\n\nThreshold does not read the contents of any window.</string>
+</resources>

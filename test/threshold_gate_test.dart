@@ -47,7 +47,7 @@ void main() {
       expect(pushed, ['/ritual']);
     });
 
-    test('locking dismisses the threshold, and the next one is fresh',
+    test('the screen going dark dismisses it, and the next one is fresh',
         () async {
       unawaited(gate.open('/ritual'));
       await Future<void>.delayed(Duration.zero);
@@ -67,7 +67,27 @@ void main() {
     test('dismiss on a closed gate pops nothing', () {
       gate.dismiss();
       expect(pops, 0,
-          reason: 'a lock on the board must not pop the board');
+          reason: 'the screen going dark on the board must not pop it');
+    });
+
+    // The bypass, in the one line that used to allow it. Leaving for the
+    // home screen reached this gate through onPause and popped the ritual,
+    // and only the screen going dark is supposed to do that. Nothing now
+    // calls dismiss on a departure - so a gate left alone stays open, and
+    // the native sentry brings the surface back.
+    test('a departure that is not a lock leaves the threshold standing',
+        () async {
+      unawaited(gate.open('/ritual'));
+      await Future<void>.delayed(Duration.zero);
+
+      // The user swiped home: no screenOff, therefore no dismiss.
+      expect(pops, 0);
+      expect(gate.isOpen, isTrue,
+          reason: 'the ritual is still owed an answer');
+
+      // And it is still the same one - no second ritual stacks on it.
+      await gate.open('/ritual');
+      expect(pushed, ['/ritual']);
     });
 
     test('the flag clears when the user leaves by the back gesture',

@@ -25,8 +25,7 @@ class _QuoteScreenState extends ConsumerState<QuoteScreen> {
   void initState() {
     super.initState();
     Future(() async {
-      final quote =
-          await ref.read(ritualRepositoryProvider).randomQuote();
+      final quote = await ref.read(ritualRepositoryProvider).randomQuote();
       if (!mounted) return;
       if (quote == null) {
         context.pop();
@@ -43,55 +42,60 @@ class _QuoteScreenState extends ConsumerState<QuoteScreen> {
   Widget build(BuildContext context) {
     final theme = ritualThemeFor(DateTime.now());
     final quote = _quote;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => context.pop(),
-      child: Scaffold(
-        backgroundColor: theme.surface,
-        body: AnimatedOpacity(
-          duration: AppDurations.base,
-          curve: Curves.ease,
-          opacity: _loaded ? 1 : 0,
-          child: quote == null
-              ? const SizedBox.expand()
-              : SafeArea(
-                  child: Center(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.xxl),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            quote.body,
-                            textAlign: TextAlign.center,
-                            style: AppTypography.headline.copyWith(
-                              color: const Color(0xFFE8E9EB),
-                              fontWeight: FontWeight.w300,
-                              height: 1.5,
-                            ),
-                          ),
-                          if (quote.author != null) ...[
-                            const SizedBox(height: AppSpacing.lg),
+    // Tap anywhere is the way out of the quote; the back gesture is not.
+    return PopScope(
+      canPop: false,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => context.pop(),
+        child: Scaffold(
+          backgroundColor: theme.surface,
+          body: AnimatedOpacity(
+            duration: AppDurations.base,
+            curve: Curves.ease,
+            opacity: _loaded ? 1 : 0,
+            child: quote == null
+                ? const SizedBox.expand()
+                : SafeArea(
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.xxl,
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
                             Text(
-                              '— ${quote.author}',
+                              quote.body,
+                              textAlign: TextAlign.center,
+                              style: AppTypography.headline.copyWith(
+                                color: const Color(0xFFE8E9EB),
+                                fontWeight: FontWeight.w300,
+                                height: 1.5,
+                              ),
+                            ),
+                            if (quote.author != null) ...[
+                              const SizedBox(height: AppSpacing.lg),
+                              Text(
+                                '— ${quote.author}',
+                                style: AppTypography.caption.copyWith(
+                                  color: theme.accent,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: AppSpacing.xxxl),
+                            Text(
+                              'tap to continue',
                               style: AppTypography.caption.copyWith(
-                                color: theme.accent,
+                                color: const Color(0x668B8F96),
                               ),
                             ),
                           ],
-                          const SizedBox(height: AppSpacing.xxxl),
-                          Text(
-                            'tap to continue',
-                            style: AppTypography.caption.copyWith(
-                              color: const Color(0x668B8F96),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
-                ),
+          ),
         ),
       ),
     );
