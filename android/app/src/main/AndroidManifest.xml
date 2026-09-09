@@ -46,8 +46,24 @@
             android:name=".KeeperJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE"/>
-        <!-- The screen-lock power behind "For nothing". Its policy file
-             declares force-lock and nothing else. -->
+        <!-- The screen-lock power behind "For nothing", and the backstop
+             that puts a standing threshold back when the user goes home.
+             Replaces device admin, whose lock forced the PIN and refused
+             the fingerprint on the next unlock. -->
+        <service
+            android:name=".ThresholdLockService"
+            android:exported="false"
+            android:label="Threshold"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config"/>
+        </service>
+        <!-- Retired. Kept only so the app can hand the grant back on the
+             next launch; delete once every install has done so. -->
         <receiver
             android:name=".LockAdminReceiver"
             android:exported="true"

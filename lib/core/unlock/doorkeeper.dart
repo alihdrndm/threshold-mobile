@@ -6,11 +6,22 @@ import 'package:flutter/services.dart';
 abstract final class Doorkeeper {
   static const _channel = MethodChannel('threshold/unlock');
 
-  /// The route the unlock chose while the app was already alive.
-  static void listen(void Function(String route) onRoute) {
+  /// What the native side has to say while the app is already alive: the
+  /// route an unlock chose, and the moment the screen actually went dark.
+  ///
+  /// [onScreenOff] exists because Flutter cannot tell a lock from a home
+  /// swipe — both arrive as `paused`, carrying no cause. Android knows the
+  /// difference, so it is Android that says so.
+  static void listen({
+    required void Function(String route) onRoute,
+    required void Function() onScreenOff,
+  }) {
     _channel.setMethodCallHandler((call) async {
-      if (call.method == 'route' && call.arguments is String) {
-        onRoute(call.arguments as String);
+      switch (call.method) {
+        case 'route':
+          if (call.arguments is String) onRoute(call.arguments as String);
+        case 'screenOff':
+          onScreenOff();
       }
     });
   }

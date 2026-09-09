@@ -2,10 +2,13 @@ package com.threshold.threshold_mobile
 
 import android.app.admin.DevicePolicyManager
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
+import android.os.Bundle
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -15,6 +18,24 @@ class MainActivity : FlutterActivity() {
 
     private var channel: MethodChannel? = null
     private var pendingRoute: String? = null
+
+    /**
+     * The screen went dark. This is the only departure a standing threshold
+     * is allowed to die from - and the only one Flutter cannot recognise on
+     * its own, because a lock and a home swipe both arrive as `paused`.
+     */
+    private val screenOff = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != Intent.ACTION_SCREEN_OFF) return
+            ThresholdSentry.standDown()
+            channel?.invokeMethod("screenOff", null)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF))
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -70,49 +91,42 @@ class MainActivity : FlutterActivity() {
                         doorPrefs().getBoolean(UnlockService.KEY_ENABLED, true)
                     )
 
-                    // ---- the screen-lock power behind "For nothing" ----
-                    "canLock" -> result.success(dpm().isAdminActive(admin()))
-                    "requestLock" -> {
-                        val intent = Intent(
-                            DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN
-                        ).apply {
-                            putExtra(
-                                DevicePolicyManager.EXTRA_DEVICE_ADMIN,
-                                admin()
-                            )
-                            putExtra(
-                                DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                                "So \"For nothing\" can put the screen back " +
-                                    "to sleep for you. Threshold asks for " +
-                                    "nothing else."
-                            )
-                        }
-                        result.success(launch(intent))
+                    // ---- the threshold stands, and stays standing ----
+                    "standUp" -> {
+                        ThresholdSentry.standUp()
+                        result.success(null)
                     }
-                    "lockNow" -> {
-                        if (dpm().isAdminActive(admin())) {
-                            runCatching { dpm().lockNow() }
-                                .onSuccess { result.success(true) }
-                                .onFailure { result.success(false) }
-                        } else {
-                            // No grant: go home rather than pretend.
-                            moveTaskToBack(true)
-                            result.success(false)
-                        }
-                    }
-                    "revokeLock" -> {
-                        runCatching { dpm().removeActiveAdmin(admin()) }
+                    "standDown" -> {
+                        ThresholdSentry.standDown()
                         result.success(null)
                     }
 
-                    // ---- the ritual's errand exits ----
-                    "openDialer" -> result.success(
-                        launch(
-                            Intent(Intent.ACTION_DIAL)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
+                    // ---- the screen-lock power behind "For nothing" ----
+                    "canLock" -> result.success(
+                        ThresholdLockService.instance != null
                     )
+                    "openLockSettings" -> result.success(
+                        launch(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    )
+                    "lockNow" -> {
+                        // Standing down first: a lock is a legitimate way
+                        // out, and the backstop must not chase the user
+                        // through one.
+                        ThresholdSentry.standDown()
+                        result.success(lockScreen())
+                    }
+                    // ---- the ritual's errand exits ----
+                    "openDialer" -> {
+                        ThresholdSentry.standDown()
+                        result.success(
+                            launch(
+                                Intent(Intent.ACTION_DIAL)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        )
+                    }
                     "openWhatsApp" -> {
+                        ThresholdSentry.standDown()
                         val direct = packageManager
                             .getLaunchIntentForPackage("com.whatsapp")
                             ?: packageManager
@@ -139,6 +153,40 @@ class MainActivity : FlutterActivity() {
 
     private fun admin() = ComponentName(this, LockAdminReceiver::class.java)
 
+    /**
+     * Locking, in order of preference.
+     *
+     * The accessibility shortcut is the whole point of this change: it is
+     * the same lock the power button performs, so the fingerprint still
+     * opens the phone afterwards. Device admin's lockNow() raises Android's
+     * strong-auth flag and forces the PIN - it survives here only as a
+     * bridge for an install that has not enabled the service yet, and the
+     * moment the service does connect, handBackAdmin takes the grant away
+     * and this branch becomes unreachable.
+     */
+    private fun lockScreen(): Boolean {
+        ThresholdLockService.instance?.let { service ->
+            if (service.lock()) return true
+        }
+        if (dpm().isAdminActive(admin())) {
+            return runCatching { dpm().lockNow() }.isSuccess
+        }
+        // Nothing granted: go home rather than pretend.
+        moveTaskToBack(true)
+        return false
+    }
+
+    /**
+     * The migration, and it runs itself. Once the accessibility lock is
+     * standing, device admin has no job left - and holding on to it would
+     * keep both the PIN demand and the uninstall friction for nothing.
+     */
+    private fun handBackAdmin() {
+        if (ThresholdLockService.instance == null) return
+        if (!dpm().isAdminActive(admin())) return
+        runCatching { dpm().removeActiveAdmin(admin()) }
+    }
+
     /// Every outward-facing launch answers honestly: false when nothing on
     /// the phone can handle it, so Dart can say so instead of failing mute.
     private fun launch(intent: Intent): Boolean = try {
@@ -148,6 +196,31 @@ class MainActivity : FlutterActivity() {
         false
     } catch (_: SecurityException) {
         false
+    }
+
+    /**
+     * The user reached for home or recents. Android calls this for a
+     * deliberate departure and never for a screen lock, which is exactly
+     * the distinction Flutter's `paused` cannot make.
+     */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        ThresholdSentry.scheduleReturn(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Back by any means: nothing left to answer.
+        ThresholdSentry.cancel()
+        handBackAdmin()
+    }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(screenOff) }
+        // No surface, no threshold to hold.
+        ThresholdSentry.standDown()
+        channel = null
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
