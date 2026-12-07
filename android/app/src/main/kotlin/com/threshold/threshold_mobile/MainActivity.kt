@@ -109,36 +109,39 @@ class MainActivity : FlutterActivity() {
                         launch(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                     )
                     "lockNow" -> {
-                        // Standing down first: a lock is a legitimate way
-                        // out, and the backstop must not chase the user
-                        // through one.
-                        ThresholdSentry.standDown()
-                        result.success(lockScreen())
+                        // A lock is a legitimate way out, and the backstop
+                        // must not chase the user through one - but only a
+                        // lock that happened. A failed one leaves the
+                        // threshold standing.
+                        val locked = lockScreen()
+                        if (locked) ThresholdSentry.standDown()
+                        result.success(locked)
                     }
                     // ---- the ritual's errand exits ----
-                    "openDialer" -> {
-                        ThresholdSentry.standDown()
-                        result.success(
-                            launch(
-                                Intent(Intent.ACTION_DIAL)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            )
+                    "openErrand" -> {
+                        val pkg = Errands.resolve(
+                            this@MainActivity, call.arguments as? String
                         )
+                        val intent = pkg?.let {
+                            Errands.launchIntent(this@MainActivity, it)
+                        }
+                        if (pkg == null || intent == null) {
+                            result.success(false)
+                        } else {
+                            ThresholdSentry.beginErrand(pkg)
+                            val opened = launch(intent)
+                            if (!opened) ThresholdSentry.standDown()
+                            result.success(opened)
+                        }
                     }
-                    "openWhatsApp" -> {
-                        ThresholdSentry.standDown()
-                        val direct = packageManager
-                            .getLaunchIntentForPackage("com.whatsapp")
-                            ?: packageManager
-                                .getLaunchIntentForPackage("com.whatsapp.w4b")
-                        val intent = direct?.addFlags(
-                            Intent.FLAG_ACTIVITY_NEW_TASK
-                        ) ?: Intent(
-                            Intent.ACTION_VIEW,
-                            Uri.parse("https://wa.me")
-                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        result.success(launch(intent))
-                    }
+                    "appInfo" -> result.success(
+                        Errands.info(
+                            this@MainActivity, call.arguments as? String
+                        )
+                    )
+                    "listApps" -> result.success(
+                        Errands.list(this@MainActivity)
+                    )
 
                     else -> result.notImplemented()
                 }
@@ -171,8 +174,9 @@ class MainActivity : FlutterActivity() {
         if (dpm().isAdminActive(admin())) {
             return runCatching { dpm().lockNow() }.isSuccess
         }
-        // Nothing granted: go home rather than pretend.
-        moveTaskToBack(true)
+        // Nothing granted. Going home here used to hand the phone over
+        // whenever the service had been switched off; the threshold stays
+        // up instead and Dart says why.
         return false
     }
 
@@ -212,6 +216,12 @@ class MainActivity : FlutterActivity() {
         super.onResume()
         // Back by any means: nothing left to answer.
         ThresholdSentry.cancel()
+        // Back from an errand by the back gesture lands here, on the board,
+        // with the ritual already popped. The question is still owed. (The
+        // gate on the Dart side turns a duplicate route into a no-op.)
+        if (ThresholdSentry.errandPackage != null) {
+            channel?.invokeMethod("route", "ritual")
+        }
         handBackAdmin()
     }
 

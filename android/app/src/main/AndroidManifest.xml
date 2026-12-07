@@ -104,7 +104,10 @@
             <action android:name="android.intent.action.DIAL"/>
             <data android:scheme="tel"/>
         </intent>
-        <package android:name="com.whatsapp"/>
-        <package android:name="com.whatsapp.w4b"/>
+        <!-- The shortcut picker: any app with a launcher icon. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.LAUNCHER"/>
+        </intent>
     </queries>
 </manifest>

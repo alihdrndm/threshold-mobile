@@ -7,8 +7,10 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/theme.dart';
+import '../../../core/unlock/delayed_switch.dart';
 import '../../../core/unlock/phone.dart';
 import '../../../core/widgets/pressable_scale.dart';
+import '../../tasks/presentation/providers.dart';
 import 'ritual_providers.dart';
 
 /// The full ritual: arrival → intention → prediction → if-then → commit →
@@ -61,6 +63,14 @@ class _RitualScreenState extends ConsumerState<RitualScreen> {
   /// The screen on its way out, so the lock lands on darkness we caused.
   bool _dimming = false;
 
+  /// "For nothing" was pressed and the phone could not be locked.
+  bool _lockOff = false;
+
+  /// Left through a shortcut corner: errand mode owns the sentry now.
+  bool _onErrand = false;
+
+  final _apps = <String, Future<AppInfo?>>{};
+
   static const _ifThenDefaults = [
     'take one breath and return to my task',
     'write the urge on the scratchpad',
@@ -89,7 +99,9 @@ class _RitualScreenState extends ConsumerState<RitualScreen> {
   void dispose() {
     // Every honest way out of this screen ends here, so this is the one
     // place that has to stand the sentry down - no exit can forget to.
-    unawaited(Phone.standDown());
+    // Except the errand: it hands the sentry over to errand mode, and this
+    // runs only after the pop animation, long after that handover.
+    if (!_onErrand) unawaited(Phone.standDown());
     _confirmTimer?.cancel();
     _intention.dispose();
     _ifThen.dispose();
@@ -116,6 +128,11 @@ class _RitualScreenState extends ConsumerState<RitualScreen> {
   /// exists to make an honest admission cheap. Charge two seconds for it
   /// and the phone gets put down with the home button instead, and the
   /// count — the whole reason the button is here — stops being true.
+  ///
+  /// The lock comes first and the pop only after it lands. A lock that
+  /// fails — the accessibility shortcut switched off behind the app's back
+  /// — must not hand over the phone it was meant to put down, so the
+  /// threshold stays and says why.
   Future<void> _forNothing() async {
     unawaited(HapticFeedback.lightImpact());
     await ref.read(ritualRepositoryProvider).recordPickup();
@@ -124,16 +141,33 @@ class _RitualScreenState extends ConsumerState<RitualScreen> {
       setState(() => _dimming = true);
       await Future<void>.delayed(AppDurations.notice);
     }
-    if (mounted) context.pop();
-    await Phone.lockNow();
+    final locked = await Phone.lockNow();
+    if (!mounted) return;
+    if (locked) {
+      context.pop();
+      return;
+    }
+    setState(() {
+      _dimming = false;
+      _lockOff = true;
+    });
   }
 
-  /// A real errand. Recorded as one, so the pickup count keeps its meaning.
-  Future<void> _errand(String what, Future<bool> Function() open) async {
-    await ref.read(ritualRepositoryProvider).recordErrand(what);
-    if (mounted) context.pop();
-    await open();
+  /// A real errand, to one app. Recorded as one, so the pickup count keeps
+  /// its meaning. The sentry stays standing through it, in errand mode, so
+  /// dispose must not stand it down afterwards — unless the app would not
+  /// open, in which case the ritual stays.
+  Future<void> _errand(AppInfo app) async {
+    await ref.read(ritualRepositoryProvider).recordErrand(app.label);
+    final opened = await Phone.openErrand(app.package);
+    if (!opened || !mounted) return;
+    _onErrand = true;
+    context.pop();
   }
+
+  /// Each corner's face, fetched once per package for this ritual.
+  Future<AppInfo?> _appInfo(String package) =>
+      _apps.putIfAbsent(package, () => Phone.appInfo(package));
 
   Future<void> _commit() async {
     final repo = ref.read(ritualRepositoryProvider);
@@ -212,45 +246,48 @@ class _RitualScreenState extends ConsumerState<RitualScreen> {
 
   Widget _arrival() {
     // A Stack only here: the two errands live in the screen's corners,
-    // out of the question's way but never hidden behind a menu.
+    // out of the question's way but never hidden behind a menu. Which two,
+    // and whether any, is the user's choice in Settings.
+    final settings = ref.watch(settingsProvider).value ?? const {};
+    final errands =
+        ErrandApps.parse(errandSetting.current(settings, DateTime.now()));
+    final slots = errands.on ? errands.slots : const ['', ''];
     return Stack(
       children: [
         Positioned.fill(child: _arrivalColumn()),
-        Positioned(
-          left: 0,
-          bottom: 0,
-          child: _corner(
-            Icons.call_rounded,
-            'Call',
-            () => _errand('Call', Phone.openDialer),
-          ),
-        ),
-        Positioned(
-          right: 0,
-          bottom: 0,
-          child: _corner(
-            Icons.chat_bubble_outline_rounded,
-            'WhatsApp',
-            () => _errand('WhatsApp', Phone.openWhatsApp),
-          ),
-        ),
+        for (final (i, pkg) in slots.indexed)
+          if (pkg.isNotEmpty)
+            Positioned(
+              left: i == 0 ? 0 : null,
+              right: i == 1 ? 0 : null,
+              bottom: 0,
+              child: FutureBuilder(
+                future: _appInfo(pkg),
+                // An app that is gone leaves its corner empty.
+                builder: (context, snap) => snap.data == null
+                    ? const SizedBox.shrink()
+                    : _corner(snap.data!),
+              ),
+            ),
       ],
     );
   }
 
-  Widget _corner(IconData icon, String label, VoidCallback onTap) =>
-      PressableScale(
-        onPressed: onTap,
-        semanticLabel: 'Open $label',
+  Widget _corner(AppInfo app) => PressableScale(
+        onPressed: () => _errand(app),
+        semanticLabel: 'Open ${app.label}',
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.md),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 15, color: _inkMuted),
+              if (app.icon != null)
+                Image.memory(app.icon!, width: 15, height: 15)
+              else
+                Icon(Icons.apps_rounded, size: 15, color: _inkMuted),
               const SizedBox(width: AppSpacing.xs),
               Text(
-                label,
+                app.label,
                 style: AppTypography.caption.copyWith(color: _inkMuted),
               ),
             ],
@@ -293,6 +330,15 @@ class _RitualScreenState extends ConsumerState<RitualScreen> {
           _forNothing,
           semantic: 'Picked it up for nothing — lock the phone again',
         ),
+        if (_lockOff)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+            child: Text(
+              'Locking is off. Turn it on in Settings after Begin.',
+              textAlign: TextAlign.center,
+              style: AppTypography.caption.copyWith(color: theme.accent),
+            ),
+          ),
         _textAction('Just browsing today', _browse),
         const SizedBox(height: AppSpacing.lg),
         _primary('Begin', () => _advance(_Step.intention)),

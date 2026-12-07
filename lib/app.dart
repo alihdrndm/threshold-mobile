@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/router/app_router.dart';
 import 'core/theme/theme.dart';
+import 'core/unlock/delayed_switch.dart';
 import 'core/unlock/doorkeeper.dart';
 import 'core/unlock/threshold_gate.dart';
 import 'features/board_sync/presentation/board_sync_providers.dart';
@@ -41,7 +42,7 @@ class _ThresholdAppState extends ConsumerState<ThresholdApp> {
     Future(() async {
       final route = await Doorkeeper.consumeRoute();
       if (route != null) _arrive(route);
-      await Doorkeeper.start();
+      await _assertDoor();
       await _settleSessions();
       await ref.read(taskRepositoryProvider).rollPastRepeats();
       await ref.read(calendarStatusProvider.notifier).syncNow();
@@ -60,8 +61,9 @@ class _ThresholdAppState extends ConsumerState<ThresholdApp> {
         final route = await Doorkeeper.consumeRoute();
         if (route != null) _arrive(route);
         // Every resume re-asserts the doorkeeper — cheap when it is
-        // already standing, decisive when OneUI took it down.
-        await Doorkeeper.start();
+        // already standing, decisive when OneUI took it down. It is also
+        // where a closing that has waited out its day finally lands.
+        await _assertDoor();
         await _settleSessions();
         await ref.read(taskRepositoryProvider).rollPastRepeats();
         await ref.read(calendarStatusProvider.notifier).syncNow();
@@ -88,6 +90,12 @@ class _ThresholdAppState extends ConsumerState<ThresholdApp> {
       final running =
           await ref.read(ritualRepositoryProvider).runningSession();
       if (running != null) return;
+      // The unlock that finds a closing come due is the last one the door
+      // answers: it closes now instead of opening.
+      if (!await _doorOpen()) {
+        await Doorkeeper.stop();
+        return;
+      }
       if (route == 'ritual') {
         await _gate.open('/ritual');
       } else if (route == 'quote') {
@@ -95,6 +103,16 @@ class _ThresholdAppState extends ConsumerState<ThresholdApp> {
       }
     });
   }
+
+  /// Whether the door stands, by the settings and the clock: a close
+  /// waits [kLoosenDelay] before it counts.
+  Future<bool> _doorOpen() async {
+    final s = await ref.read(taskRepositoryProvider).watchSettings().first;
+    return doorSetting.current(s, DateTime.now()) == 'open';
+  }
+
+  Future<void> _assertDoor() async =>
+      await _doorOpen() ? Doorkeeper.start() : Doorkeeper.stop();
 
   /// Sessions live by the clock even when nothing routed us here: a session
   /// past its end starts awaiting, one past the grace lapses, and an owed
