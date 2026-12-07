@@ -312,31 +312,64 @@ class RitualRepository {
   /// Suggestions for the intention step: the top Do First tasks (carrying
   /// their uid, so picking one links the session), then distinct recent
   /// intention texts — shown, never imposed.
+  /// What "What are you starting?" offers: four at most, in the matrix's
+  /// own order — the user's call.
+  ///
+  /// 1. Do First (urgent and important), in board order.
+  /// 2. Schedule, soonest slot first: the one running or next, then later,
+  ///    then dateless ones.
+  /// 3. Delegate, then Eliminate, in board order.
+  /// 4. Only if the board runs out: what you recently began sessions on.
+  ///
+  /// Errands, pickups and browsing are recorded as intentions too, but they
+  /// are not things you start — "WhatsApp" is not a task.
   Future<List<({String text, String? taskUid})>> intentionSuggestions() async {
-    final doFirst = await (_db.select(_db.tasks)
-          ..where((t) =>
-              t.status.equals('open') &
-              t.urgent.equals(true) &
-              t.important.equals(true))
-          ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)])
-          ..limit(3))
-        .get();
-    final recent = await _db
-        .customSelect(
-          'SELECT DISTINCT text FROM intentions '
-          'WHERE text IS NOT NULL ORDER BY id DESC LIMIT 5',
-        )
-        .get();
+    const max = 4;
+    final nowSec = _now;
+    const slotSecs = 30 * 60;
+
+    Future<List<TaskRow>> quadrant(bool urgent, bool important) =>
+        (_db.select(_db.tasks)
+              ..where((t) =>
+                  t.status.equals('open') &
+                  t.urgent.equals(urgent) &
+                  t.important.equals(important))
+              ..orderBy([(t) => OrderingTerm.asc(t.sortOrder)]))
+            .get();
+
+    final schedule = await quadrant(false, true);
+    // A slot that is already over sorts with the dateless: it is no longer
+    // the next thing.
+    int key(TaskRow t) {
+      final ts = t.scheduledTs;
+      return ts == null || ts + slotSecs <= nowSec ? 1 << 62 : ts;
+    }
+
+    schedule.sort((a, b) => key(a).compareTo(key(b)));
+
     final out = <({String text, String? taskUid})>[];
-    for (final t in doFirst) {
+    for (final t in [
+      ...await quadrant(true, true),
+      ...schedule,
+      ...await quadrant(true, false),
+      ...await quadrant(false, false),
+    ]) {
+      if (out.length == max) return out;
       out.add((text: t.title, taskUid: t.uid));
     }
+    final recent = await _db
+        .customSelect(
+          'SELECT text FROM intentions '
+          'WHERE text IS NOT NULL AND outcome IS NULL '
+          'GROUP BY text ORDER BY MAX(id) DESC LIMIT $max',
+        )
+        .get();
     for (final r in recent) {
       final text = r.read<String>('text');
-      if (!out.any((s) => s.text == text)) {
+      if (out.length < max && !out.any((s) => s.text == text)) {
         out.add((text: text, taskUid: null));
       }
     }
-    return out.take(6).toList();
+    return out;
   }
 }

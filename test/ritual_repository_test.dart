@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:threshold_mobile/core/db/app_database.dart';
@@ -186,5 +187,50 @@ void main() {
     final stats = await repo.stats();
     expect(stats.said, 2);
     expect(stats.kept, 1);
+  });
+
+  test('suggestions follow the matrix: Do First, then Schedule soonest, '
+      'four at most', () async {
+    // now is 09:00.
+    int at(int h, int m) =>
+        DateTime(2026, 9, 1, h, m).millisecondsSinceEpoch ~/ 1000;
+    var order = 0;
+    Future<void> task(String title,
+            {int? ts, bool? urgent, bool? important, String status = 'open'}) =>
+        db.into(db.tasks).insert(TasksCompanion.insert(
+              uid: title,
+              title: title,
+              createdTs: '2026-09-01T00:00:00',
+              updatedTs: 0,
+              scheduledTs: Value(ts),
+              urgent: Value(urgent),
+              important: Value(important),
+              status: Value(status),
+              sortOrder: Value(order++),
+            ));
+    // Schedule, inserted out of time order.
+    await task('Weekly review', urgent: false, important: true, ts: at(18, 0));
+    await task('French', urgent: false, important: true, ts: at(10, 0));
+    await task('Arabic', urgent: false, important: true, ts: at(7, 0));
+    await task('Upwork proposals',
+        urgent: false, important: true, ts: at(8, 45)); // runs to 09:15
+    // Do First, in board order.
+    await task('Pay the rent', urgent: true, important: true);
+    await task('Call the bank', urgent: true, important: true);
+    await task('Done already', urgent: true, important: true, status: 'done');
+    await task('Mouse', urgent: null, important: null); // inbox: never
+    await repo.recordErrand('WhatsApp');
+
+    final texts = [for (final s in await repo.intentionSuggestions()) s.text];
+    expect(texts,
+        ['Pay the rent', 'Call the bank', 'Upwork proposals', 'French']);
+  });
+
+  test('an empty board falls back to recent sessions, never an errand',
+      () async {
+    await repo.recordErrand('WhatsApp');
+    await repo.beginSession(intentionText: 'Read a chapter', durationMin: 1);
+    final texts = [for (final s in await repo.intentionSuggestions()) s.text];
+    expect(texts, ['Read a chapter']);
   });
 }

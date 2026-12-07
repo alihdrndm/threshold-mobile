@@ -69,10 +69,14 @@ class _CheckinScreenState extends ConsumerState<CheckinScreen> {
 
   Future<void> _answer(String state) async {
     final session = _session!;
+    // "Did it" on a session about a task finishes the task — the same
+    // complete() as the board's circle, so repeats advance, the calendar
+    // follows, and the board sync carries it to the other devices.
+    final taskDone = _taskStillOpen && (state == 'completed' || _markDone);
     await ref
         .read(ritualRepositoryProvider)
-        .answer(session.id, state, taskDone: _markDone);
-    if (_markDone && session.taskUid != null) {
+        .answer(session.id, state, taskDone: taskDone);
+    if (taskDone && session.taskUid != null) {
       await ref.read(taskRepositoryProvider).complete(session.taskUid!);
     }
     if (!mounted) return;
