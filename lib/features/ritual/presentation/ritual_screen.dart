@@ -383,18 +383,25 @@ class _RitualScreenState extends ConsumerState<RitualScreen> {
         Text(theme.intentionPrompt, style: _display.copyWith(color: _ink)),
         const SizedBox(height: AppSpacing.xl),
         if (typing) ...[
-          _field(_intention, autofocus: true),
+          // No autofocus: the keyboard waits for a tap on the field, so the
+          // suggestions and Continue stay in view.
+          _field(_intention),
           const SizedBox(height: AppSpacing.lg),
           if (_suggestions.isNotEmpty)
             _chips([
               for (final s in _suggestions)
                 (
                   s.text,
-                  () => setState(() {
-                    _intention.text = s.text;
-                    _taskUid = s.taskUid;
-                    _taskTitle = s.taskUid == null ? null : s.text;
-                  }),
+                  () {
+                    // A picked line is the answer: the keyboard has
+                    // nothing left to do and only hides Continue.
+                    FocusManager.instance.primaryFocus?.unfocus();
+                    setState(() {
+                      _intention.text = s.text;
+                      _taskUid = s.taskUid;
+                      _taskTitle = s.taskUid == null ? null : s.text;
+                    });
+                  },
                 ),
             ]),
         ] else ...[
@@ -468,7 +475,7 @@ class _RitualScreenState extends ConsumerState<RitualScreen> {
         const SizedBox(height: AppSpacing.xl),
         if (chips)
           _chips([
-            for (final m in const [25, 50, 90])
+            for (final m in const [1, 5, 10, 25, 50, 90])
               ('$m min', () => setState(() => _minutes = m)),
           ], selectedLabel: '$_minutes min')
         else ...[
@@ -476,14 +483,15 @@ class _RitualScreenState extends ConsumerState<RitualScreen> {
             '$_minutes minutes',
             style: AppTypography.headline.copyWith(color: _ink),
           ),
+          // Stops at 1, 5, 10 … 120: the first stop (0) means one minute.
           Slider(
-            value: _minutes.clamp(10, 120).toDouble(),
-            min: 10,
+            value: (_minutes <= 1 ? 0 : _minutes).clamp(0, 120).toDouble(),
             max: 120,
-            divisions: 22,
+            divisions: 24,
             activeColor: theme.accent,
             inactiveColor: theme.glow,
-            onChanged: (v) => setState(() => _minutes = v.round()),
+            onChanged: (v) =>
+                setState(() => _minutes = v.round() < 1 ? 1 : v.round()),
           ),
         ],
         const SizedBox(height: AppSpacing.lg),
@@ -659,13 +667,9 @@ class _RitualScreenState extends ConsumerState<RitualScreen> {
     ),
   );
 
-  Widget _field(
-    TextEditingController controller, {
-    bool autofocus = false,
-    String? hint,
-  }) => TextField(
+  Widget _field(TextEditingController controller, {String? hint}) =>
+      TextField(
     controller: controller,
-    autofocus: autofocus,
     style: AppTypography.body.copyWith(color: _ink),
     cursorColor: theme.accent,
     decoration: InputDecoration(

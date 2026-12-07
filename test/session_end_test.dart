@@ -90,6 +90,41 @@ void main() {
     await _tearDownApp(tester);
   });
 
+  testWidgets('"Did it" on a task session finishes the task', (tester) async {
+    _fakePhone(tester);
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    await tester.runAsync(() => db.into(db.tasks).insert(
+        TasksCompanion.insert(
+            uid: 't1',
+            title: 'Upwork profile',
+            createdTs: '2026-12-08T00:00:00',
+            updatedTs: 0)));
+    final past = DateTime.now().subtract(const Duration(minutes: 2));
+    await tester.runAsync(() => RitualRepository(db, clock: () => past)
+        .beginSession(
+            intentionText: 'Upwork profile',
+            taskUid: 't1',
+            taskTitle: 'Upwork profile',
+            durationMin: 1));
+    final awaiting =
+        await tester.runAsync(() => RitualRepository(db).settle());
+    await _pumpApp(tester, db);
+
+    appRouter.push('/checkin/${awaiting!.id}');
+    await _settle(tester);
+    await tester.tap(find.text('Did it'));
+    await _settle(tester);
+
+    final task = await tester.runAsync(() => (db.select(db.tasks)
+          ..where((t) => t.uid.equals('t1')))
+        .getSingle());
+    expect(task!.status, 'done');
+    expect(task.updatedTs, greaterThan(0),
+        reason: 'a fresh clock is what the board sync pushes on');
+    await _tearDownApp(tester);
+  });
+
   testWidgets('an unlock mid-session meets the session, not the ritual',
       (tester) async {
     _fakePhone(tester);
