@@ -16,13 +16,12 @@ import android.os.IBinder
 import android.provider.Settings
 
 /**
- * The doorkeeper: a quiet foreground service that watches the screen lock
- * and unlock. Android refuses manifest receivers for SCREEN_OFF and
- * USER_PRESENT, so someone has to stay awake to hear them - this is that
- * someone.
+ * The doorkeeper: a quiet foreground service that hears every unlock.
+ * Android refuses manifest receivers for USER_PRESENT, so someone has to
+ * stay awake to hear it - this is that someone.
  *
- * On unlock: away >= 30 minutes -> the full ritual; less -> the quote
- * threshold. Launching a screen from the background needs the user's
+ * Every unlock asks for the ritual; the Dart side turns that into the
+ * session screen or a check-in when one is owed. Launching a screen from the background needs the user's
  * one-time "Display over other apps" grant; without it this service stays
  * silent rather than half-working.
  */
@@ -32,9 +31,7 @@ class UnlockService : Service() {
         const val CHANNEL_ID = "threshold_door"
         const val NOTIF_ID = 7001
         const val PREFS = "threshold_unlock"
-        const val KEY_LOCKED_AT = "locked_at"
         const val KEY_ENABLED = "enabled"
-        const val QUIET_GAP_MS = 30L * 60 * 1000
         const val ROUTE_EXTRA = "threshold_route"
 
         fun start(context: Context) {
@@ -53,13 +50,7 @@ class UnlockService : Service() {
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            when (intent.action) {
-                Intent.ACTION_SCREEN_OFF ->
-                    prefs().edit()
-                        .putLong(KEY_LOCKED_AT, System.currentTimeMillis())
-                        .apply()
-                Intent.ACTION_USER_PRESENT -> onUnlocked()
-            }
+            if (intent.action == Intent.ACTION_USER_PRESENT) onUnlocked()
         }
     }
 
@@ -68,10 +59,9 @@ class UnlockService : Service() {
     private fun onUnlocked() {
         if (!prefs().getBoolean(KEY_ENABLED, true)) return
         if (!Settings.canDrawOverlays(this)) return
-        val lockedAt = prefs().getLong(KEY_LOCKED_AT, 0L)
-        val away = System.currentTimeMillis() - lockedAt
-        // A pocket-bounce is not a threshold.
-        if (lockedAt != 0L && away < 3_000) return
+        // No cool-off, however quick the unlock: the user's call. A grace
+        // window here was exactly how For nothing could be undone by an
+        // unlock a second later.
         // The user's decision, in full: the ENTIRE ritual meets every
         // unlock. (A running session or an owed check-in still outranks
         // it — that judgment lives on the Dart side.)
@@ -120,10 +110,7 @@ class UnlockService : Service() {
         } else {
             startForeground(NOTIF_ID, notification)
         }
-        registerReceiver(receiver, IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_OFF)
-            addAction(Intent.ACTION_USER_PRESENT)
-        })
+        registerReceiver(receiver, IntentFilter(Intent.ACTION_USER_PRESENT))
     }
 
     override fun onStartCommand(

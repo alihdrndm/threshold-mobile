@@ -40,14 +40,12 @@ void main() {
       expect(AppPress.scaleLarge, 0.99);
     });
 
-    test('the ritual rotation is date-derived and the prediction never rotates', () {
+    test('the ritual rotation is date-derived', () {
       final a = ritualThemeFor(DateTime(2026, 6, 1));
       final b = ritualThemeFor(DateTime(2026, 6, 2));
       expect(a.id, isNot(b.id));
       expect(ritualThemeFor(DateTime(2026, 6, 5)).id, a.id,
           reason: 'four themes, four-day cycle');
-      expect(RitualTheme.predictionPrompt,
-          'Will you start this before opening anything else?');
     });
   });
 }

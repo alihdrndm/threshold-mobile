@@ -8,6 +8,7 @@ import 'core/router/app_router.dart';
 import 'core/theme/theme.dart';
 import 'core/unlock/delayed_switch.dart';
 import 'core/unlock/doorkeeper.dart';
+import 'core/unlock/phone.dart';
 import 'core/unlock/threshold_gate.dart';
 import 'features/board_sync/presentation/board_sync_providers.dart';
 import 'features/calendar_sync/presentation/sync_providers.dart';
@@ -39,6 +40,20 @@ class _ThresholdAppState extends ConsumerState<ThresholdApp> {
     // The doorkeeper's verdict: which threshold this open came through.
     // Cold starts consume the stored route; warm arrivals stream in.
     Doorkeeper.listen(onRoute: _arrive, onScreenOff: _gate.dismiss);
+    // The check-in meets the session's end on time, over any app: one
+    // alarm, always matching the running session. Begin, Continue, End
+    // session and settle all move through this stream, so none of them
+    // has to remember the alarm.
+    ref.listenManual(runningSessionProvider, (_, next) {
+      final session = next.value;
+      if (session == null) {
+        unawaited(Phone.cancelCheckin());
+      } else {
+        // A second past the end, so settle() sees it as ended.
+        unawaited(Phone.scheduleCheckin(DateTime.fromMillisecondsSinceEpoch(
+            (session.endsTs + 1) * 1000)));
+      }
+    }, fireImmediately: true);
     Future(() async {
       final route = await Doorkeeper.consumeRoute();
       if (route != null) _arrive(route);
@@ -86,10 +101,18 @@ class _ThresholdAppState extends ConsumerState<ThresholdApp> {
         return;
       }
       // A running session already holds the commitment: no new ritual on
-      // top of it, and the quote would only interrupt the work.
-      final running =
-          await ref.read(ritualRepositoryProvider).runningSession();
-      if (running != null) return;
+      // top of it. The unlock meets the session instead, and once that
+      // screen goes — back to work, ended early, or out of time — a session
+      // that is now over gets its check-in straight away.
+      final repo = ref.read(ritualRepositoryProvider);
+      final running = await repo.runningSession();
+      if (running != null) {
+        if (route != 'ritual') return;
+        await _gate.open('/session');
+        final ended = await repo.settle();
+        if (ended != null) await _gate.open('/checkin/${ended.id}');
+        return;
+      }
       // The unlock that finds a closing come due is the last one the door
       // answers: it closes now instead of opening.
       if (!await _doorOpen()) {

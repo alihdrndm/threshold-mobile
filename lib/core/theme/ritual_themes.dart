@@ -3,9 +3,6 @@ import 'package:flutter/material.dart';
 /// The ritual rotates its look *and* its interaction daily, "because
 /// identical dialogs are neurologically habituated within a handful of
 /// exposures — precisely the autopilot this app exists to interrupt."
-/// The prediction prompt never rotates: "each [question] is carrying a
-/// specific effect and rewording them into something softer would quietly
-/// throw that away."
 ///
 /// The ritual is always dark, whatever the appearance setting — "a white
 /// fullscreen window at boot is not a kindness."
@@ -38,10 +35,6 @@ class RitualTheme {
   final String intentionPrompt;
   final String ifThenPrompt;
   final String durationPrompt;
-
-  /// Identical across all four themes, on purpose.
-  static const predictionPrompt =
-      'Will you start this before opening anything else?';
 }
 
 const ritualThemes = <RitualTheme>[
