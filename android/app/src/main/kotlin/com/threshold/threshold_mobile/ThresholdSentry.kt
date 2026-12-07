@@ -44,14 +44,31 @@ object ThresholdSentry {
 
     private var launcher: String? = null
 
+    /**
+     * The app the user walked out to from the ritual's corner, while they
+     * are in it. Non-null means the ritual itself is gone, so going back
+     * means opening it again, not just raising the activity.
+     */
+    @Volatile
+    var errandPackage: String? = null
+        private set
+
     fun standUp() {
         standing = true
+        errandPackage = null
         windowStartedAt = SystemClock.elapsedRealtime()
         returnsInWindow = 0
     }
 
+    /** Out to one app, and only that app, until the screen goes dark. */
+    fun beginErrand(pkg: String) {
+        standUp()
+        errandPackage = pkg
+    }
+
     fun standDown() {
         standing = false
+        errandPackage = null
         cancel()
     }
 
@@ -77,7 +94,9 @@ object ThresholdSentry {
      * likely to drop the launch on the floor.
      */
     fun scheduleReturn(context: Context) {
-        if (!standing) return
+        // On an errand the activity is already behind the chosen app; its
+        // leave hint means nothing. The accessibility service watches instead.
+        if (!standing || errandPackage != null) return
         cancel()
         val app = context.applicationContext
         val run = Runnable {
@@ -114,6 +133,11 @@ object ThresholdSentry {
                 Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP
         )
+        // The ritual was popped for the errand: ask for a fresh one, or the
+        // user would land on the board with the whole phone behind it.
+        if (errandPackage != null) {
+            back.putExtra(UnlockService.ROUTE_EXTRA, "ritual")
+        }
         runCatching { context.startActivity(back) }
     }
 }

@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 
 /// The phone itself, as far as the ritual needs it: the power to put the
-/// screen back to sleep, and the two errands worth walking out for.
+/// screen back to sleep, and the two apps the user chose to walk out to.
 ///
 /// Same contract as [Doorkeeper]: every call tolerates a missing platform,
 /// so tests and non-Android hosts read as "cannot", never as a crash. The
@@ -29,8 +29,8 @@ abstract final class Phone {
   /// Open the phone's accessibility settings, where the shortcut lives.
   static Future<bool> openLockSettings() => _ask('openLockSettings');
 
-  /// Put the screen to sleep. False when nothing is granted — the app
-  /// goes home instead, which is honest rather than silent.
+  /// Put the screen to sleep. False when nothing is granted — and then
+  /// nothing else happens either: the threshold stays up and says why.
   static Future<bool> lockNow() => _ask('lockNow');
 
   /// A threshold is on screen: going home must bring it straight back.
@@ -48,7 +48,49 @@ abstract final class Phone {
     }
   }
 
-  static Future<bool> openDialer() => _ask('openDialer');
+  /// Walk out to [package] — and only to it. Until the screen goes dark,
+  /// any other app coming forward brings the threshold back.
+  static Future<bool> openErrand(String package) async {
+    try {
+      return await _channel.invokeMethod<bool>('openErrand', package) ??
+          false;
+    } on Object {
+      return false;
+    }
+  }
 
-  static Future<bool> openWhatsApp() => _ask('openWhatsApp');
+  /// A corner's face: label and icon, or null when the app is not there.
+  static Future<AppInfo?> appInfo(String package) async {
+    try {
+      final m = await _channel.invokeMapMethod<String, Object?>(
+          'appInfo', package);
+      return m == null ? null : AppInfo._(m);
+    } on Object {
+      return null;
+    }
+  }
+
+  /// Every app with a launcher icon, by label; icons via [appInfo].
+  static Future<List<AppInfo>> listApps() async {
+    try {
+      final list = await _channel.invokeListMethod<Map>('listApps');
+      return [
+        for (final m in list ?? const <Map>[])
+          AppInfo._(m.cast<String, Object?>()),
+      ];
+    } on Object {
+      return const [];
+    }
+  }
+}
+
+class AppInfo {
+  AppInfo._(Map<String, Object?> m)
+      : package = m['package']! as String,
+        label = m['label']! as String,
+        icon = m['icon'] as Uint8List?;
+
+  final String package;
+  final String label;
+  final Uint8List? icon;
 }

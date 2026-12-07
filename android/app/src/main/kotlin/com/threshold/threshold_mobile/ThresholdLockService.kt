@@ -45,6 +45,16 @@ class ThresholdLockService : AccessibilityService() {
         }
         val pkg = event.packageName?.toString() ?: return
         if (pkg == packageName) return
+        val errand = ThresholdSentry.errandPackage
+        if (errand != null) {
+            // On an errand: that app, and the few system surfaces it passes
+            // through. Anything else - home, recents, a link opening the
+            // browser - is the phone being reached for, and the ritual
+            // comes back.
+            if (Errands.allowedDuring(this, errand, pkg)) return
+            ThresholdSentry.returnNow(this)
+            return
+        }
         // Only the launcher. An unfiltered backstop would shove the ritual
         // over an incoming call, an alarm, or the assistant - and the home
         // screen is the only place the reported bypass actually lands.

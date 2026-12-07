@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/theme.dart';
+import '../../../core/unlock/delayed_switch.dart';
 import '../../../core/unlock/doorkeeper.dart';
 import '../../../core/unlock/phone.dart';
 import '../../../core/widgets/caps_label.dart';
@@ -56,9 +57,9 @@ class SettingsScreen extends ConsumerWidget {
         const SizedBox(height: AppSpacing.xxl),
         _Section(
           title: 'The threshold',
-          note: 'Unlock the phone after half an hour away and the ritual '
-              'meets you; a quick unlock shows one of your quotes instead. '
-              'Android asks one permission for the door to open itself.',
+          note: 'Every unlock meets the ritual. Android asks one permission '
+              'for the door to open itself. Closing the door takes 24 hours '
+              'to land; opening it is instant.',
           child: const _ThresholdSection(),
         ),
         const SizedBox(height: AppSpacing.xxl),
@@ -555,7 +556,6 @@ class _ThresholdSection extends ConsumerStatefulWidget {
 class _ThresholdSectionState extends ConsumerState<_ThresholdSection>
     with WidgetsBindingObserver {
   bool _hasPermission = false;
-  bool _enabled = true;
   bool _canLock = false;
 
   @override
@@ -579,20 +579,34 @@ class _ThresholdSectionState extends ConsumerState<_ThresholdSection>
 
   Future<void> _refresh() async {
     final has = await Doorkeeper.hasOverlayPermission();
-    final enabled = await Doorkeeper.enabled();
     final canLock = await Phone.canLock();
     if (mounted) {
       setState(() {
         _hasPermission = has;
-        _enabled = enabled;
         _canLock = canLock;
       });
     }
   }
 
+  /// Ask for the door open or closed; closing waits out [kLoosenDelay].
+  Future<void> _requestDoor(Map<String, String> s, String next) async {
+    await _writeSettings(ref, doorSetting.request(s, next, DateTime.now()));
+    await _applyDoor();
+  }
+
+  Future<void> _applyDoor() async {
+    final s = await ref.read(taskRepositoryProvider).watchSettings().first;
+    final open = doorSetting.current(s, DateTime.now()) == 'open';
+    await (open ? Doorkeeper.start() : Doorkeeper.stop());
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final settings = ref.watch(settingsProvider).value ?? const {};
+    final now = DateTime.now();
+    final enabled = doorSetting.current(settings, now) == 'open';
+    final closing = doorSetting.pending(settings, now);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -619,30 +633,35 @@ class _ThresholdSectionState extends ConsumerState<_ThresholdSection>
           ),
         ] else
           PressableScale(
-            onPressed: () async {
-              if (_enabled) {
-                await Doorkeeper.stop();
-              } else {
-                await Doorkeeper.start();
-              }
-              await _refresh();
-            },
+            // Closing gives the phone back, so it waits a day; opening is
+            // always instant. A close already on its way is not asked twice.
+            onPressed: closing != null
+                ? null
+                : () => _requestDoor(settings, enabled ? 'closed' : 'open'),
             child: Row(children: [
               Icon(
-                _enabled
+                enabled
                     ? Icons.toggle_on_rounded
                     : Icons.toggle_off_outlined,
                 size: 32,
-                color: _enabled ? c.accent : c.inkMuted,
+                color: enabled ? c.accent : c.inkMuted,
               ),
               const SizedBox(width: AppSpacing.sm),
               Text(
-                _enabled
+                enabled
                     ? 'Standing at the door'
                     : 'The door stays closed',
                 style: AppTypography.body.copyWith(color: c.ink),
               ),
             ]),
+          ),
+        if (closing != null)
+          _Waiting(
+            text: 'The door closes in ${_hoursUntil(closing.at, now)}.',
+            onCancel: () async {
+              await _writeSettings(ref, doorSetting.cancel(settings, now));
+              await _applyDoor();
+            },
           ),
         const SizedBox(height: AppSpacing.lg),
         // "For nothing" needs one power: putting the screen back to
@@ -652,38 +671,304 @@ class _ThresholdSectionState extends ConsumerState<_ThresholdSection>
               ? 'Threshold locks the screen the way the power button does, '
                   'so your fingerprint still opens the phone afterwards. It '
                   'also keeps the threshold in front when you swipe home.'
-              : '"For nothing" locks the phone through an old admin '
-                  'permission, and that is why Android then wants your PIN '
-                  'instead of your fingerprint. Allow the accessibility '
-                  'shortcut and that stops.',
+              : '"For nothing" cannot lock the phone: the accessibility '
+                  'shortcut is off. Until it is back on, the ritual stays '
+                  'on screen rather than letting you through.',
+          style: AppTypography.caption.copyWith(color: c.inkMuted),
+        ),
+        // Only the way back in. While locking works there is no button at
+        // all: a shortcut into the page that switches it off would be the
+        // loophole this section exists to close.
+        if (!_canLock) ...[
+          const SizedBox(height: AppSpacing.sm),
+          PressableScale(
+            onPressed: () async {
+              await Phone.openLockSettings();
+              // The state is re-read on return: didChangeAppLifecycleState
+              // calls _refresh when the user comes back from Settings.
+            },
+            child: _pill(c, 'Allow locking', strong: true),
+          ),
+        ],
+        const SizedBox(height: AppSpacing.xl),
+        _ShortcutsEditor(settings: settings, now: now),
+      ],
+    );
+  }
+}
+
+Widget _pill(ThresholdColors c, String label, {bool strong = false}) =>
+    Container(
+      padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.lg, vertical: AppSpacing.sm),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppRadii.full),
+        border: Border.all(color: strong ? c.accent : c.borderSubtle),
+        color: strong ? c.accent.withValues(alpha: 0.12) : c.fillSubtle,
+      ),
+      child: Text(label, style: AppTypography.body.copyWith(color: c.ink)),
+    );
+
+Future<void> _writeSettings(WidgetRef ref, Map<String, String> rows) async {
+  final repo = ref.read(taskRepositoryProvider);
+  for (final e in rows.entries) {
+    await repo.setSetting(e.key, e.value);
+  }
+}
+
+String _hoursUntil(DateTime at, DateTime now) {
+  final minutes = at.difference(now).inMinutes;
+  return minutes < 60 ? '$minutes min' : '${(minutes / 60).ceil()} h';
+}
+
+/// A loosening on its way: when it lands, and the instant way to drop it.
+class _Waiting extends StatelessWidget {
+  const _Waiting({required this.text, required this.onCancel});
+
+  final String text;
+  final Future<void> Function() onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.xs),
+      child: Row(children: [
+        Flexible(
+          child: Text(text,
+              style: AppTypography.caption.copyWith(color: c.inkMuted)),
+        ),
+        PressableScale(
+          onPressed: onCancel,
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.sm),
+            child: Text('Cancel',
+                style: AppTypography.caption.copyWith(color: c.accent)),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+/// The ritual's two shortcut exits: whether there are any, and which apps.
+///
+/// Narrowing is instant. Switching them on, or putting an app in a corner
+/// that the ritual did not already let you reach, waits a day.
+class _ShortcutsEditor extends ConsumerWidget {
+  const _ShortcutsEditor({required this.settings, required this.now});
+
+  final Map<String, String> settings;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final current = ErrandApps.parse(errandSetting.current(settings, now));
+    final waiting = errandSetting.pending(settings, now);
+    // What the corners will be once a waiting change lands; edits build on
+    // that, so a second change never quietly drops the first.
+    final shown =
+        waiting == null ? current : ErrandApps.parse(waiting.value);
+
+    Future<void> ask(ErrandApps next) => _writeSettings(
+        ref, errandSetting.request(settings, next.encode(), DateTime.now()));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Shortcuts on the ritual',
+            style: AppTypography.body.copyWith(color: c.ink)),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'Two apps the ritual lets you walk out to, and only to them: '
+          'leave the app for anything else and the ritual comes back. '
+          'Turning them off is instant; turning them on or adding an app '
+          'takes 24 hours.',
           style: AppTypography.caption.copyWith(color: c.inkMuted),
         ),
         const SizedBox(height: AppSpacing.sm),
         PressableScale(
-          onPressed: () async {
-            await Phone.openLockSettings();
-            // The state is re-read on return: didChangeAppLifecycleState
-            // calls _refresh when the user comes back from Settings.
-          },
-          child: Container(
-            padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.lg, vertical: AppSpacing.sm),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(AppRadii.full),
-              border: Border.all(
-                  color: _canLock ? c.borderSubtle : c.accent),
-              color: _canLock
-                  ? c.fillSubtle
-                  : c.accent.withValues(alpha: 0.12),
+          onPressed: () => ask(shown.copyWith(on: !shown.on)),
+          child: Row(children: [
+            Icon(
+              current.on ? Icons.toggle_on_rounded : Icons.toggle_off_outlined,
+              size: 32,
+              color: current.on ? c.accent : c.inkMuted,
             ),
-            child: Text(
-                _canLock ? 'Accessibility settings' : 'Allow locking',
+            const SizedBox(width: AppSpacing.sm),
+            Text(current.on ? 'Shortcuts on' : 'No shortcuts',
                 style: AppTypography.body.copyWith(color: c.ink)),
-          ),
+          ]),
         ),
+        for (final (i, pkg) in shown.slots.indexed)
+          _SlotRow(
+            corner: i == 0 ? 'Left' : 'Right',
+            package: pkg,
+            onPick: () async {
+              final picked = await _pickApp(context);
+              if (picked != null) {
+                await ask(shown.copyWith(slot: i, app: picked));
+              }
+            },
+          ),
+        if (waiting != null)
+          _Waiting(
+            text: 'Shortcut changes land in ${_hoursUntil(waiting.at, now)}.',
+            onCancel: () =>
+                _writeSettings(ref, errandSetting.cancel(settings, now)),
+          ),
       ],
     );
   }
+}
+
+class _SlotRow extends StatelessWidget {
+  const _SlotRow(
+      {required this.corner, required this.package, required this.onPick});
+
+  final String corner;
+  final String package;
+  final Future<void> Function() onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return PressableScale(
+      onPressed: onPick,
+      semanticLabel: '$corner shortcut: change app',
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+        child: Row(children: [
+          SizedBox(
+            width: 48,
+            child: Text(corner,
+                style: AppTypography.caption.copyWith(color: c.inkMuted)),
+          ),
+          Expanded(
+            child: package.isEmpty
+                ? Text('None',
+                    style: AppTypography.body.copyWith(color: c.inkMuted))
+                : _AppLabel(package: package),
+          ),
+          Text('Change',
+              style: AppTypography.caption.copyWith(color: c.accent)),
+        ]),
+      ),
+    );
+  }
+}
+
+class _AppLabel extends StatelessWidget {
+  const _AppLabel({required this.package});
+
+  final String package;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return FutureBuilder(
+      future: Phone.appInfo(package),
+      builder: (context, snap) {
+        final app = snap.data;
+        return Row(children: [
+          if (app?.icon != null) ...[
+            Image.memory(app!.icon!, width: 20, height: 20),
+            const SizedBox(width: AppSpacing.sm),
+          ],
+          Flexible(
+            child: Text(
+              app?.label ?? (snap.hasData ? 'Not installed' : ''),
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.body.copyWith(color: c.ink),
+            ),
+          ),
+        ]);
+      },
+    );
+  }
+}
+
+/// Any app with a launcher icon, or none. Returns '' for none, null when
+/// dismissed.
+Future<String?> _pickApp(BuildContext context) => showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => const _AppPicker(),
+    );
+
+class _AppPicker extends StatefulWidget {
+  const _AppPicker();
+
+  @override
+  State<_AppPicker> createState() => _AppPickerState();
+}
+
+class _AppPickerState extends State<_AppPicker> {
+  final _apps = Phone.listApps();
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return SafeArea(
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.75,
+        child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            child: TextField(
+              autofocus: true,
+              decoration: const InputDecoration(hintText: 'Search apps'),
+              onChanged: (v) => setState(() => _query = v.toLowerCase()),
+            ),
+          ),
+          Expanded(
+            child: FutureBuilder(
+              future: _apps,
+              builder: (context, snap) {
+                final apps = [
+                  for (final a in snap.data ?? const <AppInfo>[])
+                    if (a.label.toLowerCase().contains(_query)) a,
+                ];
+                return ListView(children: [
+                  ListTile(
+                    title: Text('None',
+                        style: AppTypography.body.copyWith(color: c.inkMuted)),
+                    onTap: () => Navigator.pop(context, ''),
+                  ),
+                  for (final a in apps)
+                    ListTile(
+                      leading: SizedBox(
+                          width: 28,
+                          height: 28,
+                          child: _AppIcon(package: a.package)),
+                      title: Text(a.label,
+                          style: AppTypography.body.copyWith(color: c.ink)),
+                      onTap: () => Navigator.pop(context, a.package),
+                    ),
+                ]);
+              },
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+class _AppIcon extends StatelessWidget {
+  const _AppIcon({required this.package});
+
+  final String package;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+        future: Phone.appInfo(package),
+        builder: (context, snap) => snap.data?.icon == null
+            ? const SizedBox.shrink()
+            : Image.memory(snap.data!.icon!),
+      );
 }
 
 /// The reservoir, editable: your words in, your words out.
