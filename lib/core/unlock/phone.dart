@@ -59,6 +59,22 @@ abstract final class Phone {
     }
   }
 
+  /// Open the check-in at [at], over whatever is in front. One alarm only:
+  /// scheduling again moves it.
+  static Future<void> scheduleCheckin(DateTime at) async {
+    try {
+      await _channel.invokeMethod<void>(
+          'scheduleCheckin', at.millisecondsSinceEpoch);
+    } on Object {
+      // No platform: the check-in still opens on the next app open.
+    }
+  }
+
+  static Future<void> cancelCheckin() => _tell('cancelCheckin');
+
+  /// Step out of the way: back to the app that was in front before.
+  static Future<void> goBack() => _tell('goBack');
+
   /// A corner's face: label and icon, or null when the app is not there.
   static Future<AppInfo?> appInfo(String package) async {
     try {

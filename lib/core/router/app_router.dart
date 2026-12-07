@@ -6,6 +6,7 @@ import '../../features/overview/presentation/overview_screen.dart';
 import '../../features/ritual/presentation/checkin_screen.dart';
 import '../../features/ritual/presentation/quote_screen.dart';
 import '../../features/ritual/presentation/ritual_screen.dart';
+import '../../features/ritual/presentation/session_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 import '../../features/week/presentation/week_screen.dart';
 import '../theme/theme.dart';
@@ -20,6 +21,7 @@ final appRouter = GoRouter(
   routes: [
     GoRoute(path: '/ritual', builder: (_, _) => const RitualScreen()),
     GoRoute(path: '/quote', builder: (_, _) => const QuoteScreen()),
+    GoRoute(path: '/session', builder: (_, _) => const SessionScreen()),
     GoRoute(
       path: '/checkin/:id',
       builder: (_, state) => CheckinScreen(

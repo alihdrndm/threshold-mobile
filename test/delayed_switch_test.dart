@@ -63,25 +63,34 @@ void main() {
       expect(ErrandApps.parse(cur(s)).slots, ['dialer', 'com.whatsapp']);
     });
 
-    test('switching back on waits 24 h', () {
+    test('switching back on is instant', () {
       final off = ErrandApps.parse(cur(const {})).copyWith(on: false);
       var s = apply(
           const {}, errandSetting.request(const {}, off.encode(), t0));
       s = apply(s, errandSetting.request(s, off.copyWith(on: true).encode(), t0));
-      expect(ErrandApps.parse(cur(s)).reachable, isEmpty);
-      expect(ErrandApps.parse(cur(s, t0.add(kLoosenDelay))).reachable,
-          {'dialer', 'com.whatsapp'});
+      expect(ErrandApps.parse(cur(s)).reachable, {'dialer', 'com.whatsapp'});
     });
 
-    test('swapping in a new app waits: no trading WhatsApp for a browser',
-        () {
+    test('swapping in a new app is instant', () {
       final swap = ErrandApps.parse(cur(const {}))
-          .copyWith(slot: 1, app: 'com.android.chrome');
+          .copyWith(slot: 1, app: 'com.android.calculator2');
       final s = apply(
           const {}, errandSetting.request(const {}, swap.encode(), t0));
-      expect(ErrandApps.parse(cur(s)).reachable, {'dialer', 'com.whatsapp'});
-      expect(ErrandApps.parse(cur(s, t0.add(kLoosenDelay))).reachable,
-          {'dialer', 'com.android.chrome'});
+      expect(ErrandApps.parse(cur(s)).reachable,
+          {'dialer', 'com.android.calculator2'});
+      expect(errandSetting.pending(s, t0), isNull);
+    });
+
+    test('a change waiting from the old rule is replaced at once', () {
+      final later = t0.add(const Duration(hours: 23));
+      final s = apply({
+        errandSetting.key: 'on|dialer,com.whatsapp',
+        '${errandSetting.key}.pending': 'on|dialer,com.android.chrome',
+        '${errandSetting.key}.at': '${later.millisecondsSinceEpoch}',
+      }, errandSetting.request(const {}, 'on|dialer,com.android.calculator2', t0));
+      expect(ErrandApps.parse(cur(s)).reachable,
+          {'dialer', 'com.android.calculator2'});
+      expect(errandSetting.pending(s, t0), isNull);
     });
 
     test('emptying a slot is instant', () {

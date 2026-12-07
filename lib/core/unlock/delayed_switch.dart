@@ -123,14 +123,10 @@ class ErrandApps {
   }
 }
 
-/// Switching shortcuts off, or narrowing them, is instant. Switching them
-/// on, or swapping in an app that was not reachable, waits — otherwise
-/// trading WhatsApp for a browser would be the loophole.
+/// Every shortcut change lands at once — the user's call: which two apps
+/// the ritual lets you walk out to is not a loophole worth a day's wait.
 final errandSetting = DelayedSetting(
   'errands',
   initial: ErrandApps.initial,
-  isStricter: (from, to) => ErrandApps.parse(to)
-      .reachable
-      .difference(ErrandApps.parse(from).reachable)
-      .isEmpty,
+  isStricter: (_, _) => true,
 );

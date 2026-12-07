@@ -13,10 +13,10 @@ import '../../../core/widgets/pressable_scale.dart';
 import '../../tasks/presentation/providers.dart';
 import 'ritual_providers.dart';
 
-/// The full ritual: arrival → intention → prediction → if-then → commit →
+/// The full ritual: arrival → intention → if-then → commit →
 /// confirm, plus the honourable exit. Always dark, themed by the day
-/// (`ritualThemeFor`), and the prediction prompt never rotates. Ends in a
-/// real session — the commitment is the product.
+/// (`ritualThemeFor`). Ends in a real session — the commitment is the
+/// product.
 class RitualScreen extends ConsumerStatefulWidget {
   const RitualScreen({super.key});
 
@@ -24,7 +24,7 @@ class RitualScreen extends ConsumerStatefulWidget {
   ConsumerState<RitualScreen> createState() => _RitualScreenState();
 }
 
-enum _Step { arrival, intention, prediction, ifthen, commit, confirm, browsing }
+enum _Step { arrival, intention, ifthen, commit, confirm, browsing }
 
 /// The words the user chose to meet at the honourable exit.
 ///
@@ -55,7 +55,6 @@ class _RitualScreenState extends ConsumerState<RitualScreen> {
   final _intention = TextEditingController();
   String? _taskUid;
   String? _taskTitle;
-  bool? _predictedYes;
   final _ifThen = TextEditingController();
   int _minutes = 50;
   Timer? _confirmTimer;
@@ -176,7 +175,6 @@ class _RitualScreenState extends ConsumerState<RitualScreen> {
           ? null
           : _intention.text.trim(),
       ifThen: _ifThen.text.trim().isEmpty ? null : _ifThen.text.trim(),
-      predictedYes: _predictedYes,
       durationMin: _minutes,
       taskUid: _taskUid,
       taskTitle: _taskTitle,
@@ -227,7 +225,6 @@ class _RitualScreenState extends ConsumerState<RitualScreen> {
                   child: switch (_step) {
                     _Step.arrival => _arrival(),
                     _Step.intention => _intentionStep(),
-                    _Step.prediction => _predictionStep(),
                     _Step.ifthen => _ifThenStep(),
                     _Step.commit => _commitStep(),
                     _Step.confirm => _confirmStep(),
@@ -409,7 +406,7 @@ class _RitualScreenState extends ConsumerState<RitualScreen> {
                   _intention.text = s.text;
                   _taskUid = s.taskUid;
                   _taskTitle = s.taskUid == null ? null : s.text;
-                  _advance(_Step.prediction);
+                  _advance(_Step.ifthen);
                 },
               ),
           ]),
@@ -423,40 +420,8 @@ class _RitualScreenState extends ConsumerState<RitualScreen> {
             'Continue',
             _intention.text.trim().isEmpty
                 ? null
-                : () => _advance(_Step.prediction),
+                : () => _advance(_Step.ifthen),
           ),
-        ),
-      ],
-    );
-  }
-
-  Widget _predictionStep() {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Never reworded, never pre-focused: the question is the mechanism.
-        Text(
-          RitualTheme.predictionPrompt,
-          style: _display.copyWith(color: _ink),
-        ),
-        const SizedBox(height: AppSpacing.xxl),
-        Row(
-          children: [
-            Expanded(
-              child: _primary('Yes', () {
-                _predictedYes = true;
-                _advance(_Step.ifthen);
-              }),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: _secondary('No', () {
-                _predictedYes = false;
-                _advance(_Step.ifthen);
-              }),
-            ),
-          ],
         ),
       ],
     );
@@ -690,23 +655,6 @@ class _RitualScreenState extends ConsumerState<RitualScreen> {
           textAlign: TextAlign.center,
           style: AppTypography.body.copyWith(color: _ink),
         ),
-      ),
-    ),
-  );
-
-  Widget _secondary(String label, VoidCallback onTap) => PressableScale(
-    onPressed: onTap,
-    child: Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-      decoration: BoxDecoration(
-        border: Border.all(color: const Color(0x2EFFFFFF)),
-        borderRadius: BorderRadius.circular(AppRadii.full),
-      ),
-      child: Text(
-        label,
-        textAlign: TextAlign.center,
-        style: AppTypography.body.copyWith(color: _ink),
       ),
     ),
   );

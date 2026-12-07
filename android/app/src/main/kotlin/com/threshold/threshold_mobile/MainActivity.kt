@@ -134,6 +134,21 @@ class MainActivity : FlutterActivity() {
                             result.success(opened)
                         }
                     }
+                    // ---- the session's end, on time ----
+                    "scheduleCheckin" -> {
+                        (call.arguments as? Number)?.toLong()?.let {
+                            CheckinAlarm.schedule(this@MainActivity, it)
+                        }
+                        result.success(null)
+                    }
+                    "goBack" -> {
+                        moveTaskToBack(true)
+                        result.success(null)
+                    }
+                    "cancelCheckin" -> {
+                        CheckinAlarm.cancel(this@MainActivity)
+                        result.success(null)
+                    }
                     "appInfo" -> result.success(
                         Errands.info(
                             this@MainActivity, call.arguments as? String

@@ -753,8 +753,8 @@ class _Waiting extends StatelessWidget {
 
 /// The ritual's two shortcut exits: whether there are any, and which apps.
 ///
-/// Narrowing is instant. Switching them on, or putting an app in a corner
-/// that the ritual did not already let you reach, waits a day.
+/// Every change lands at once. A change still waiting from the older,
+/// delayed rule shows with its Cancel until it lands or is replaced.
 class _ShortcutsEditor extends ConsumerWidget {
   const _ShortcutsEditor({required this.settings, required this.now});
 
@@ -782,9 +782,7 @@ class _ShortcutsEditor extends ConsumerWidget {
         const SizedBox(height: AppSpacing.xs),
         Text(
           'Two apps the ritual lets you walk out to, and only to them: '
-          'leave the app for anything else and the ritual comes back. '
-          'Turning them off is instant; turning them on or adding an app '
-          'takes 24 hours.',
+          'leave the app for anything else and the ritual comes back.',
           style: AppTypography.caption.copyWith(color: c.inkMuted),
         ),
         const SizedBox(height: AppSpacing.sm),

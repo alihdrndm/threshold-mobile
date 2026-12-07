@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/db/app_database.dart';
 import '../../../core/theme/theme.dart';
+import '../../../core/unlock/phone.dart';
 import '../../../core/widgets/pressable_scale.dart';
 import '../../tasks/domain/quadrant.dart';
 import '../../tasks/presentation/providers.dart';
@@ -76,7 +77,9 @@ class _CheckinScreenState extends ConsumerState<CheckinScreen> {
     }
     if (!mounted) return;
     if (state == 'completed') {
+      // Done is done: the phone goes back down, like For nothing.
       context.pop();
+      await Phone.lockNow();
     } else {
       setState(() => _answered = state);
     }
@@ -119,10 +122,12 @@ class _CheckinScreenState extends ConsumerState<CheckinScreen> {
         .clamp(0, session.durationMin);
     final subject =
         session.taskTitle ?? _intentionText ?? 'your intention';
+    // The ritual no longer asks for a prediction; older sessions keep
+    // theirs, new ones simply say nothing here.
     final predictionLine = switch (session.predictedYes) {
       1 => 'You thought you would.',
       0 => "You thought you wouldn't.",
-      _ => 'No prediction on this one.',
+      _ => null,
     };
 
     return Scaffold(
@@ -144,10 +149,12 @@ class _CheckinScreenState extends ConsumerState<CheckinScreen> {
                   height: 1.3,
                 ),
               ),
-              const SizedBox(height: AppSpacing.sm),
-              Text(predictionLine,
-                  style:
-                      AppTypography.caption.copyWith(color: _inkMuted)),
+              if (predictionLine != null) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Text(predictionLine,
+                    style:
+                        AppTypography.caption.copyWith(color: _inkMuted)),
+              ],
               const SizedBox(height: AppSpacing.xxl),
               if (_answered == null) ...[
                 _button(theme, 'Did it', () => _answer('completed'),
